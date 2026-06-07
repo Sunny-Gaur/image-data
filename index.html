@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Image Inspector</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exif-js/2.3.0/exif.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;800&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0d0d0f;
+    --surface: #17171a;
+    --surface2: #1f1f24;
+    --border: rgba(255,255,255,0.08);
+    --border2: rgba(255,255,255,0.14);
+    --text: #f0eeea;
+    --muted: #888680;
+    --accent: #c8f060;
+    --accent2: #6af0c8;
+    --accent3: #f060a8;
+    --tag-bg: rgba(200,240,96,0.08);
+    --tag-border: rgba(200,240,96,0.2);
+    --mono: 'DM Mono', monospace;
+    --display: 'Syne', sans-serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    min-height: 100vh;
+    display: grid;
+    grid-template-rows: auto 1fr;
+  }
+
+  header {
+    padding: 2rem 3rem 1.5rem;
+    border-bottom: 0.5px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+  }
+
+  .logo {
+    width: 36px;
+    height: 36px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .logo svg { width: 20px; height: 20px; }
+
+  h1 {
+    font-family: var(--display);
+    font-size: 1.1rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  .tagline {
+    font-size: 0.7rem;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-top: 2px;
+  }
+
+  main {
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    gap: 0;
+    height: calc(100vh - 73px);
+  }
+
+  /* LEFT PANEL */
+  .left {
+    border-right: 0.5px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 2rem;
+    gap: 1.5rem;
+    overflow-y: auto;
+  }
+
+  .drop-zone {
+    border: 1.5px dashed var(--border2);
+    border-radius: 16px;
+    aspect-ratio: 4/3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .drop-zone:hover, .drop-zone.drag { border-color: var(--accent); background: rgba(200,240,96,0.04); }
+
+  .drop-zone img {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    border-radius: 14px;
+  }
+
+  .drop-zone .overlay {
+    position: absolute; inset: 0;
+    background: rgba(0,0,0,0.45);
+    border-radius: 14px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .drop-zone:hover .overlay { display: flex; }
+
+  .drop-label {
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .drop-icon svg { width: 40px; height: 40px; stroke: var(--muted); }
+
+  input[type="file"] { display: none; }
+
+  .btn {
+    background: var(--accent);
+    color: #0d0d0f;
+    border: none;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    padding: 0.6rem 1.2rem;
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+    text-transform: uppercase;
+  }
+
+  .btn:hover { opacity: 0.85; }
+  .btn:active { transform: scale(0.97); }
+
+  .file-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .file-name {
+    font-family: var(--display);
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--text);
+    word-break: break-all;
+  }
+
+  .pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .pill {
+    font-size: 0.65rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 3px 10px;
+    border-radius: 100px;
+    border: 0.5px solid var(--tag-border);
+    background: var(--tag-bg);
+    color: var(--accent);
+  }
+
+  .empty-state {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 1.5rem 0;
+  }
+
+  /* RIGHT PANEL */
+  .right {
+    overflow-y: auto;
+    padding: 2rem 2.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+  }
+
+  .section-title {
+    font-size: 0.62rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.75rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .section-title::after {
+    content: '';
+    flex: 1;
+    height: 0.5px;
+    background: var(--border);
+  }
+
+  .info-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 0.75rem;
+  }
+
+  .info-card {
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: 10px;
+    padding: 0.9rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    transition: border-color 0.15s;
+  }
+
+  .info-card:hover { border-color: var(--border2); }
+
+  .info-card .label {
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .info-card .value {
+    font-size: 0.85rem;
+    color: var(--text);
+    word-break: break-word;
+  }
+
+  .info-card .value.accent { color: var(--accent); }
+  .info-card .value.accent2 { color: var(--accent2); }
+  .info-card .value.accent3 { color: var(--accent3); }
+
+  .map-placeholder {
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: 10px;
+    height: 180px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 0.5rem;
+    color: var(--muted);
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    text-decoration: none;
+    transition: border-color 0.15s;
+  }
+
+  .map-placeholder:hover { border-color: var(--accent2); color: var(--accent2); }
+
+  .map-placeholder svg { width: 32px; height: 32px; stroke: currentColor; }
+
+  .no-data {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    gap: 1rem;
+    color: var(--muted);
+    text-align: center;
+    min-height: 60vh;
+  }
+
+  .no-data-icon svg { width: 64px; height: 64px; stroke: var(--border2); }
+
+  .no-data p {
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    max-width: 220px;
+    line-height: 1.8;
+  }
+
+  .bar {
+    height: 2px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2), var(--accent3));
+    border-radius: 2px;
+    width: 48px;
+    opacity: 0.5;
+  }
+
+  @media (max-width: 800px) {
+    main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; }
+    .left { border-right: none; border-bottom: 0.5px solid var(--border); }
+    header { padding: 1.25rem 1.5rem; }
+    .right { padding: 1.5rem; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#0d0d0f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="3" width="18" height="18" rx="3"/>
+      <circle cx="8.5" cy="8.5" r="1.5"/>
+      <polyline points="21 15 16 10 5 21"/>
+    </svg>
+  </div>
+  <div>
+    <h1>Image Inspector</h1>
+    <div class="tagline">EXIF · File · GPS · Camera metadata</div>
+  </div>
+</header>
+
+<main>
+  <div class="left">
+    <div class="drop-zone" id="dropZone">
+      <div class="drop-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+      </div>
+      <span class="drop-label">Drop image here</span>
+      <div class="overlay">
+        <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:28px;height:28px">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <span style="font-size:0.7rem;color:rgba(255,255,255,0.7);letter-spacing:.08em;text-transform:uppercase">Replace image</span>
+      </div>
+    </div>
+
+    <button class="btn" onclick="document.getElementById('fileInput').click()">Choose File</button>
+    <input type="file" id="fileInput" accept="image/*" />
+
+    <div class="file-meta" id="fileMeta" style="display:none">
+      <div class="file-name" id="fileName"></div>
+      <div class="pill-row" id="pillRow"></div>
+    </div>
+
+    <div class="empty-state" id="emptyHint">
+      <svg viewBox="0 0 24 24" fill="none" stroke="var(--border2)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:32px;height:32px">
+        <circle cx="12" cy="12" r="10"/>
+        <line x1="12" y1="8" x2="12" y2="12"/>
+        <line x1="12" y1="16" x2="12.01" y2="16"/>
+      </svg>
+      <span>Supports JPG, PNG, WEBP, HEIC, TIFF</span>
+    </div>
+  </div>
+
+  <div class="right" id="rightPanel">
+    <div class="no-data" id="noData">
+      <div class="no-data-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="3"/>
+          <circle cx="8.5" cy="8.5" r="1.5"/>
+          <polyline points="21 15 16 10 5 21"/>
+        </svg>
+      </div>
+      <div class="bar"></div>
+      <p>Upload an image to inspect its metadata</p>
+    </div>
+    <div id="results" style="display:none; display:flex; flex-direction:column; gap:2rem"></div>
+  </div>
+</main>
+
+<script>
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const results = document.getElementById('results');
+const noData = document.getElementById('noData');
+const fileMeta = document.getElementById('fileMeta');
+const emptyHint = document.getElementById('emptyHint');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag'));
+dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag'); handleFile(e.dataTransfer.files[0]); });
+dropZone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => handleFile(e.target.files[0]));
+
+function handleFile(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+
+  const reader = new FileReader();
+  reader.onload = e => {
+    let existing = dropZone.querySelector('img');
+    if (!existing) { existing = document.createElement('img'); dropZone.appendChild(existing); }
+    existing.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+
+  showFileMeta(file);
+
+  const img = new Image();
+  img.onload = () => {
+    EXIF.getData(img, function() {
+      const exif = EXIF.getAllTags(this);
+      renderResults(file, img, exif);
+    });
+  };
+  img.src = URL.createObjectURL(file);
+}
+
+function showFileMeta(file) {
+  document.getElementById('fileName').textContent = file.name;
+  const pills = document.getElementById('pillRow');
+  pills.innerHTML = '';
+  const tags = [
+    file.type.split('/')[1].toUpperCase(),
+    formatSize(file.size),
+    new Date(file.lastModified).getFullYear()
+  ];
+  tags.forEach(t => { const p = document.createElement('div'); p.className = 'pill'; p.textContent = t; pills.appendChild(p); });
+  fileMeta.style.display = 'flex';
+  emptyHint.style.display = 'none';
+}
+
+function renderResults(file, img, exif) {
+  noData.style.display = 'none';
+  results.style.display = 'flex';
+  results.innerHTML = '';
+
+  // ── File Info ──
+  const fileCards = [
+    { label: 'File Name', value: file.name, cls: '' },
+    { label: 'File Type', value: file.type || 'Unknown', cls: 'accent' },
+    { label: 'File Size', value: formatSize(file.size), cls: 'accent' },
+    { label: 'Dimensions', value: `${img.naturalWidth} × ${img.naturalHeight} px`, cls: 'accent2' },
+    { label: 'Megapixels', value: ((img.naturalWidth * img.naturalHeight) / 1e6).toFixed(2) + ' MP', cls: 'accent2' },
+    { label: 'Aspect Ratio', value: gcd_ratio(img.naturalWidth, img.naturalHeight), cls: '' },
+    { label: 'Date Modified', value: new Date(file.lastModified).toLocaleString(), cls: '' },
+    { label: 'Last Modified', value: timeAgo(file.lastModified), cls: '' },
+  ];
+  results.appendChild(buildSection('File Details', fileCards));
+
+  // ── Dates ──
+  const dateCards = [];
+  if (exif.DateTimeOriginal) dateCards.push({ label: 'Captured On', value: formatExifDate(exif.DateTimeOriginal), cls: 'accent3' });
+  if (exif.DateTimeDigitized) dateCards.push({ label: 'Digitized On', value: formatExifDate(exif.DateTimeDigitized), cls: '' });
+  if (exif.DateTime) dateCards.push({ label: 'Modified (EXIF)', value: formatExifDate(exif.DateTime), cls: '' });
+  if (dateCards.length) results.appendChild(buildSection('Date & Time', dateCards));
+
+  // ── Camera ──
+  const camCards = [];
+  if (exif.Make) camCards.push({ label: 'Camera Make', value: exif.Make, cls: 'accent' });
+  if (exif.Model) camCards.push({ label: 'Camera Model', value: exif.Model, cls: 'accent' });
+  if (exif.Software) camCards.push({ label: 'Software', value: exif.Software, cls: '' });
+  if (exif.LensModel) camCards.push({ label: 'Lens', value: exif.LensModel, cls: '' });
+  if (exif.ExposureTime) camCards.push({ label: 'Shutter Speed', value: formatShutter(exif.ExposureTime), cls: 'accent2' });
+  if (exif.FNumber) camCards.push({ label: 'Aperture', value: 'f/' + exif.FNumber.toFixed(1), cls: 'accent2' });
+  if (exif.ISOSpeedRatings) camCards.push({ label: 'ISO', value: 'ISO ' + exif.ISOSpeedRatings, cls: 'accent2' });
+  if (exif.FocalLength) camCards.push({ label: 'Focal Length', value: exif.FocalLength + ' mm', cls: '' });
+  if (exif.FocalLengthIn35mmFilm) camCards.push({ label: '35mm Equivalent', value: exif.FocalLengthIn35mmFilm + ' mm', cls: '' });
+  if (exif.Flash !== undefined) camCards.push({ label: 'Flash', value: exif.Flash === 0 ? 'Off' : 'On/Used', cls: '' });
+  if (exif.WhiteBalance !== undefined) camCards.push({ label: 'White Balance', value: exif.WhiteBalance === 0 ? 'Auto' : 'Manual', cls: '' });
+  if (exif.ExposureMode !== undefined) camCards.push({ label: 'Exposure Mode', value: ['Auto', 'Manual', 'Auto bracket'][exif.ExposureMode] || exif.ExposureMode, cls: '' });
+  if (exif.MeteringMode) camCards.push({ label: 'Metering Mode', value: ['Unknown','Average','Center-weighted','Spot','Multi-spot','Pattern','Partial'][exif.MeteringMode] || exif.MeteringMode, cls: '' });
+  if (camCards.length) results.appendChild(buildSection('Camera & Exposure', camCards));
+
+  // ── Image Properties ──
+  const imgCards = [];
+  if (exif.ColorSpace) imgCards.push({ label: 'Color Space', value: exif.ColorSpace === 1 ? 'sRGB' : 'Uncalibrated', cls: '' });
+  if (exif.XResolution) imgCards.push({ label: 'Resolution', value: exif.XResolution + ' × ' + (exif.YResolution || exif.XResolution) + ' DPI', cls: '' });
+  if (exif.Orientation) imgCards.push({ label: 'Orientation', value: orientationLabel(exif.Orientation), cls: '' });
+  if (exif.BitsPerSample) imgCards.push({ label: 'Bits Per Sample', value: exif.BitsPerSample, cls: '' });
+  if (imgCards.length) results.appendChild(buildSection('Image Properties', imgCards));
+
+  // ── GPS ──
+  const lat = exif.GPSLatitude, lon = exif.GPSLongitude;
+  const latRef = exif.GPSLatitudeRef, lonRef = exif.GPSLongitudeRef;
+  if (lat && lon) {
+    const latDec = dmsToDecimal(lat, latRef);
+    const lonDec = dmsToDecimal(lon, lonRef);
+    const gpsCards = [
+      { label: 'Latitude', value: latDec.toFixed(6) + '° ' + latRef, cls: 'accent3' },
+      { label: 'Longitude', value: lonDec.toFixed(6) + '° ' + lonRef, cls: 'accent3' },
+    ];
+    if (exif.GPSAltitude) gpsCards.push({ label: 'Altitude', value: exif.GPSAltitude.toFixed(1) + ' m', cls: '' });
+    if (exif.GPSSpeed) gpsCards.push({ label: 'GPS Speed', value: exif.GPSSpeed + ' km/h', cls: '' });
+    if (exif.GPSImgDirection) gpsCards.push({ label: 'Direction', value: compassDir(exif.GPSImgDirection), cls: '' });
+
+    const sec = document.createElement('div');
+    sec.appendChild(buildSection('GPS Location', gpsCards));
+
+    const mapLink = document.createElement('a');
+    mapLink.className = 'map-placeholder';
+    mapLink.href = `https://www.openstreetmap.org/?mlat=${latDec}&mlon=${lonDec}&zoom=15`;
+    mapLink.target = '_blank';
+    mapLink.rel = 'noopener';
+    mapLink.innerHTML = `
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+        <circle cx="12" cy="10" r="3"/>
+      </svg>
+      <span>${latDec.toFixed(4)}, ${lonDec.toFixed(4)} — Open in Map ↗</span>`;
+    sec.appendChild(mapLink);
+    results.appendChild(sec);
+  } else {
+    const noGps = document.createElement('div');
+    noGps.innerHTML = `<div class="section-title">GPS Location</div>
+    <div style="color:var(--muted);font-size:0.72rem;letter-spacing:.06em;text-transform:uppercase;padding:.5rem 0">No GPS data embedded in this image</div>`;
+    results.appendChild(noGps);
+  }
+}
+
+function buildSection(title, cards) {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `<div class="section-title">${title}</div>`;
+  const grid = document.createElement('div');
+  grid.className = 'info-grid';
+  cards.forEach(c => {
+    const card = document.createElement('div');
+    card.className = 'info-card';
+    card.innerHTML = `<div class="label">${c.label}</div><div class="value ${c.cls || ''}">${c.value}</div>`;
+    grid.appendChild(card);
+  });
+  wrap.appendChild(grid);
+  return wrap;
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+function formatExifDate(str) {
+  if (!str) return '';
+  const parts = str.replace(':', '-').replace(':', '-').split(' ');
+  const d = new Date(parts[0] + 'T' + (parts[1] || '00:00:00'));
+  return isNaN(d) ? str : d.toLocaleString();
+}
+
+function formatShutter(val) {
+  if (!val) return '';
+  if (val < 1) return '1/' + Math.round(1 / val) + 's';
+  return val + 's';
+}
+
+function gcd_ratio(w, h) {
+  const g = gcd(w, h);
+  return (w / g) + ':' + (h / g);
+}
+
+function gcd(a, b) { return b === 0 ? a : gcd(b, a % b); }
+
+function timeAgo(ts) {
+  const diff = Date.now() - ts;
+  const days = Math.floor(diff / 86400000);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 30) return days + ' days ago';
+  if (days < 365) return Math.floor(days / 30) + ' months ago';
+  return Math.floor(days / 365) + ' years ago';
+}
+
+function dmsToDecimal(dms, ref) {
+  const d = dms[0] + dms[1] / 60 + dms[2] / 3600;
+  return (ref === 'S' || ref === 'W') ? -d : d;
+}
+
+function orientationLabel(o) {
+  const labels = { 1: 'Normal', 2: 'Flipped H', 3: 'Rotated 180°', 4: 'Flipped V', 5: 'Rotated 90° CW + Flip', 6: 'Rotated 90° CW', 7: 'Rotated 90° CCW + Flip', 8: 'Rotated 90° CCW' };
+  return labels[o] || 'Unknown';
+}
+
+function compassDir(deg) {
+  const dirs = ['N','NE','E','SE','S','SW','W','NW'];
+  return dirs[Math.round(deg / 45) % 8] + ` (${deg.toFixed(1)}°)`;
+}
+</script>
+</body>
+</html>
